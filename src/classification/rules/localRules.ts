@@ -165,6 +165,9 @@ export function recognizeTransactionType(text: string): TypeRecognition {
   ) {
     return { type: 'INCOME', explicit: true };
   }
+  if (/赚了|赚到|赚得|赚钱|赚取/u.test(text)) {
+    return { type: 'INCOME', explicit: true };
+  }
   if (/充值/u.test(text)) {
     return { type: 'EXPENSE', explicit: true, risk: 'RECHARGE' };
   }
@@ -219,6 +222,21 @@ const NON_MERCHANT_LEADING_TERMS = new Set([
   '报销',
   '还款',
   '充值',
+  '赚了',
+  '赚到',
+  '赚得',
+  '赚钱',
+  '赚取',
+  '存了',
+  '取了',
+  '赔了',
+  '交了',
+  '转了',
+  '花了',
+  '买了',
+  '付了',
+  '还了',
+  '借了',
 ]);
 
 function inferredMerchant(text: string): string | undefined {

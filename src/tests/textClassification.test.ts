@@ -177,6 +177,18 @@ describe('stage 5 local text classification', () => {
     expect(parseOne('朋友还我500元。').type).toBe('REPAYMENT_IN');
   });
 
+  it('parses 赚 verb phrases as income without a merchant', () => {
+    const earned = parseOne('赚了3000块');
+    expect(earned).toMatchObject({
+      type: 'INCOME',
+      amountMinor: 300000,
+      merchantRawName: undefined,
+    });
+
+    const stored = parseOne('存了5000块');
+    expect(stored.merchantRawName).toBeUndefined();
+  });
+
   it('splits multiple transactions without splitting account-only modifiers', () => {
     expect(
       parseTextTransactions('午饭25，微信付的。', context).candidates,
