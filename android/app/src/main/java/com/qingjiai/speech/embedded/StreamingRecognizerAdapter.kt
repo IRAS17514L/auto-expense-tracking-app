@@ -23,5 +23,8 @@ interface StreamingRecognizerAdapter : AutoCloseable {
 }
 
 interface StreamingRecognizerAdapterFactory {
+  /** Asset paths required before the JNI/model warm-up probe can run. */
+  val requiredAssets: List<String>
+
   fun create(context: Context): StreamingRecognizerAdapter
 }

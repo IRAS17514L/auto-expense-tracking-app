@@ -221,6 +221,11 @@ android {
             manifestPlaceholders = [usesCleartextTraffic: "false"]
             matchingFallbacks = ["release"]
             if (streamingAsrEnabled) {
+                // Keep large experimental runtimes isolated from the ordinary
+                // Internal app and its database, so installing either track
+                // cannot inherit an incompatible schema from the other.
+                applicationIdSuffix ".internal.voiceasr"
+                versionNameSuffix "-internal-voiceasr"
                 ndk {
                     // The offline Internal PoC targets modern physical devices and avoids
                     // packaging three unused native runtimes into the model APK.
@@ -310,7 +315,8 @@ tasks.register("verifySecurityConfiguration") {
         if (android.buildTypes.release.signingConfig == android.signingConfigs.debug) {
             throw new GradleException("Production release must never use the debug signing key.")
         }
-        if (android.buildTypes.internal.applicationIdSuffix != ".internal" ||
+        def expectedInternalSuffix = streamingAsrEnabled ? ".internal.voiceasr" : ".internal"
+        if (android.buildTypes.internal.applicationIdSuffix != expectedInternalSuffix ||
             android.buildTypes.internal.signingConfig != android.signingConfigs.debug) {
             throw new GradleException("Internal track identity or signing configuration is unsafe.")
         }

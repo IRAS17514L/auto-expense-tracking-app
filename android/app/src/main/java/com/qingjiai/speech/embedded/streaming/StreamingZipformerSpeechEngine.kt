@@ -245,7 +245,7 @@ internal class StreamingZipformerSpeechEngine(
 
   private fun verifyRuntime() {
     if (destroyed.get()) return
-    val missing = REQUIRED_ASSETS.firstOrNull { asset -> !assetExists(asset) }
+    val missing = recognizerFactory.requiredAssets.firstOrNull { asset -> !assetExists(asset) }
     if (missing != null) {
       runtimeDiagnostic.set("streaming-asset-missing:${missing.substringAfterLast('/')}")
       runtimeState.set(RuntimeState.FAILED)
@@ -466,17 +466,6 @@ internal class StreamingZipformerSpeechEngine(
     private val MAX_CAPTURE_DURATION_NANOS =
       TimeUnit.SECONDS.toNanos(MAX_CAPTURE_SECONDS.toLong())
     private val PARTIAL_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(250L)
-    private const val MODEL_ROOT = "speech/zipformer-zh-14m"
-    private val REQUIRED_ASSETS =
-      listOf(
-        "$MODEL_ROOT/encoder_jit_trace-pnnx.ncnn.param",
-        "$MODEL_ROOT/encoder_jit_trace-pnnx.ncnn.bin",
-        "$MODEL_ROOT/decoder_jit_trace-pnnx.ncnn.param",
-        "$MODEL_ROOT/decoder_jit_trace-pnnx.ncnn.bin",
-        "$MODEL_ROOT/joiner_jit_trace-pnnx.ncnn.param",
-        "$MODEL_ROOT/joiner_jit_trace-pnnx.ncnn.bin",
-        "$MODEL_ROOT/tokens.txt",
-      )
     private const val ERROR_PERMISSION_DENIED = "permission-denied"
     private const val ERROR_MODEL_MISSING = "model-missing"
     private const val ERROR_NO_SPEECH = "no-speech"
