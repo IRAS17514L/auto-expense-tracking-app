@@ -11,6 +11,7 @@
     "asr:benchmark:score": "node scripts/asr-benchmark/score-asr-ab.cjs",
     "asr:benchmark:test": "node --test scripts/asr-benchmark/score-asr-ab.test.cjs",
     "bill-classifier:generate": "node scripts/bill-classifier/generate-training-data.cjs",
+    "bill-classifier:generate-e2e": "node scripts/bill-classifier/generate-end-to-end-augmentation.cjs",
     "bill-classifier:train": "node scripts/bill-classifier/train-models.cjs",
     "bill-classifier:verify": "node scripts/bill-classifier/verify-model-assets.cjs",
     "bill-classifier:verify-native": "node scripts/bill-classifier/verify-native-core.cjs",
