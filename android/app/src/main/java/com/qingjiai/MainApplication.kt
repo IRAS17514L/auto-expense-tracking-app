@@ -6,8 +6,10 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.qingjiai.accessibility.AccessibilityPaymentCapturePackage
 import com.qingjiai.notifications.PaymentNotificationCapturePackage
 import com.qingjiai.ocr.ImageTextRecognitionPackage
+import com.qingjiai.quickcapture.QuickCaptureOverlayPackage
 import com.qingjiai.speech.SpeechRecognitionPackage
 import com.qingjiai.speech.embedded.EmbeddedSpeechRecognitionPackage
 
@@ -22,8 +24,10 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
           add(SpeechRecognitionPackage())
           add(EmbeddedSpeechRecognitionPackage())
+          add(AccessibilityPaymentCapturePackage())
           add(PaymentNotificationCapturePackage())
           add(ImageTextRecognitionPackage())
+          add(QuickCaptureOverlayPackage())
         },
     )
   }

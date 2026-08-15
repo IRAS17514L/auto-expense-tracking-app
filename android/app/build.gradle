@@ -217,6 +217,14 @@ android {
                 }
             }
         }
+        quickCapture {
+            initWith release
+            applicationIdSuffix ".quickcapture"
+            versionNameSuffix "-payment-auto-bookkeeping"
+            signingConfig signingConfigs.debug
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
+            matchingFallbacks = ["release"]
+        }
     }
     sourceSets {
         internal {
@@ -269,7 +277,8 @@ tasks.register("verifySecurityConfiguration") {
         def internetPermission = "android.permission.INTERNET"
         [production: mainManifest, internal: internalManifest].each { variantName, manifest ->
             if (manifest.'uses-permission'.any {
-                it.attributes()["android:name"] == internetPermission
+                it.attributes()["android:name"] == internetPermission &&
+                    it.attributes()["tools:node"] != "remove"
             }) {
                 throw new GradleException(
                     "INTERNET must not be declared in the ${variantName} manifest."
@@ -298,11 +307,16 @@ tasks.register("verifySecurityConfiguration") {
             android.buildTypes.internal.signingConfig != android.signingConfigs.debug) {
             throw new GradleException("Internal track identity or signing configuration is unsafe.")
         }
+        if (android.buildTypes.quickCapture.applicationIdSuffix != ".quickcapture" ||
+            android.buildTypes.quickCapture.signingConfig != android.signingConfigs.debug) {
+            throw new GradleException("Floating-bookkeeping test identity or signing is unsafe.")
+        }
         if (android.buildTypes.debug.applicationIdSuffix != ".debug") {
             throw new GradleException("Developer debug builds must not use the production application ID.")
         }
         if (android.buildTypes.debug.manifestPlaceholders.usesCleartextTraffic != "true" ||
             android.buildTypes.internal.manifestPlaceholders.usesCleartextTraffic != "false" ||
+            android.buildTypes.quickCapture.manifestPlaceholders.usesCleartextTraffic != "false" ||
             android.buildTypes.release.manifestPlaceholders.usesCleartextTraffic != "false") {
             throw new GradleException(
                 "Only Metro debug builds may enable cleartext traffic."
@@ -324,7 +338,8 @@ tasks.register("verifySecurityConfiguration") {
             }
         }
         def nonProductionArtifactTaskNames =
-            ["assembleInternal", "packageInternal", "testReleaseUnitTest", "lintRelease"]
+            ["assembleInternal", "assembleQuickCapture", "packageInternal",
+             "packageQuickCapture", "testReleaseUnitTest", "lintRelease"]
         nonProductionArtifactTaskNames.each { taskName ->
             if (isProductionArtifactTaskName(taskName)) {
                 throw new GradleException("Non-production task ${taskName} was blocked unexpectedly.")
@@ -337,8 +352,9 @@ tasks.register("verifySecurityConfiguration") {
             }.text()
         }
         if (!appName(file("src/debug/res/values/strings.xml")).contains("开发") ||
-            !appName(file("src/internal/res/values/strings.xml")).contains("内测")) {
-            throw new GradleException("Developer and internal builds must be visibly distinguishable.")
+            !appName(file("src/internal/res/values/strings.xml")).contains("内测") ||
+            !appName(file("src/quickCapture/res/values/strings.xml")).contains("自动记账")) {
+            throw new GradleException("Non-production builds must be visibly distinguishable.")
         }
 
         def requiredBackupDomains = [
@@ -394,6 +410,67 @@ tasks.register("verifyOrdinaryInternalArtifact") {
                 throw new GradleException(
                     "Ordinary Internal APK contains embedded speech payload: ${leaked}"
                 )
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+tasks.register("verifyQuickCaptureArtifact") {
+    group = "verification"
+    description = "Verifies the independently installable floating-bookkeeping test APK."
+
+    doLast {
+        def apk = layout.buildDirectory.file(
+            "outputs/apk/quickCapture/app-quickCapture.apk"
+        ).get().asFile
+        if (!apk.isFile()) {
+            throw new GradleException("Floating-bookkeeping test APK is missing.")
+        }
+        def aapt2Name = org.gradle.internal.os.OperatingSystem.current().isWindows()
+            ? "aapt2.exe" : "aapt2"
+        def aapt2 = new File(
+            android.sdkDirectory,
+            "build-tools/${rootProject.ext.buildToolsVersion}/${aapt2Name}"
+        )
+        def badgingProcess = new ProcessBuilder(
+            aapt2.absolutePath, "dump", "badging", apk.absolutePath
+        ).redirectErrorStream(true).start()
+        def badging = badgingProcess.inputStream.getText("UTF-8")
+        if (badgingProcess.waitFor() != 0 ||
+            !badging.contains("package: name='com.qingjiai.quickcapture'") ||
+            !badging.contains("versionName='1.0.7-payment-auto-bookkeeping'")) {
+            throw new GradleException("Floating-bookkeeping APK identity is invalid: ${badging}")
+        }
+
+        def permissionsProcess = new ProcessBuilder(
+            aapt2.absolutePath, "dump", "permissions", apk.absolutePath
+        ).redirectErrorStream(true).start()
+        def permissionOutput = permissionsProcess.inputStream.getText("UTF-8")
+        if (permissionsProcess.waitFor() != 0) {
+            throw new GradleException("Unable to inspect floating-bookkeeping permissions.")
+        }
+        def permissions = (permissionOutput =~ /name='([^']+)'/)
+            .collect { match -> match[1] as String }.toSet()
+        def allowedPermissions = [
+            "android.permission.RECORD_AUDIO",
+            "android.permission.WAKE_LOCK",
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+            "com.qingjiai.quickcapture.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+        ] as Set
+        if (permissions != allowedPermissions) {
+            throw new GradleException(
+                "Floating-bookkeeping APK permissions escaped the audited boundary: ${permissions}"
+            )
+        }
+
+        def zip = new java.util.zip.ZipFile(apk)
+        try {
+            if (zip.getEntry("assets/index.android.bundle") == null) {
+                throw new GradleException("Floating-bookkeeping APK has no Hermes bundle.")
             }
         } finally {
             zip.close()
@@ -593,9 +670,15 @@ tasks.register("verifyStreamingSpeechInternalArtifact") {
         def appId = android.defaultConfig.applicationId + android.buildTypes.internal.applicationIdSuffix
         def allowedPermissions = [
             "android.permission.RECORD_AUDIO",
+            "android.permission.WAKE_LOCK",
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
             "${appId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         ] as Set
-        if (permissions != allowedPermissions || permissions.contains("android.permission.INTERNET")) {
+        if (permissions != allowedPermissions ||
+            permissions.contains("android.permission.INTERNET") ||
+            permissions.contains("android.permission.ACCESS_NETWORK_STATE")) {
             throw new GradleException("Streaming APK permissions escaped offline boundary: ${permissions}")
         }
 
@@ -675,6 +758,9 @@ afterEvaluate {
         tasks.named("assembleInternal").configure {
             finalizedBy("verifyOrdinaryInternalArtifact")
         }
+    }
+    tasks.named("assembleQuickCapture").configure {
+        finalizedBy("verifyQuickCaptureArtifact")
     }
 }
 

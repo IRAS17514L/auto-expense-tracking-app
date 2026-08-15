@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [ValidateSet('Debug', 'Internal', 'Release')]
+  [ValidateSet('Debug', 'Internal', 'QuickCapture', 'Release')]
   [string]$Variant = 'Debug',
   [switch]$RunUnitTests,
   [switch]$Offline,

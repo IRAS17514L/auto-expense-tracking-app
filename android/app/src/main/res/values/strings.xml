@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">轻记 AI</string>
+    <string name="payment_page_accessibility_label">微信 / 支付宝支付页自动记账</string>
+    <string name="payment_page_accessibility_summary">只读取微信、支付宝当前可见的支付结果文字</string>
+    <string name="payment_page_accessibility_description">检测微信、支付宝支付成功页面中的可见文字，在本机提取金额并打开轻记 AI 核对账单。不会点击、付款、上传内容，也不会读取其他应用。</string>
 </resources>

@@ -111,6 +111,7 @@ export function SmartEntryScreen({
   const [loadError, setLoadError] = useState<string>();
   const [error, setError] = useState<string>();
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [pendingOverlayText, setPendingOverlayText] = useState<string>();
   const entryGenerationRef = useRef(session.entryGeneration);
   const speechActionsRef = useRef<SpeechRecognitionActions | undefined>(
     undefined,
@@ -123,7 +124,13 @@ export function SmartEntryScreen({
   useEffect(() => {
     const sharedText = initialText?.trim();
     if (sharedText === undefined || sharedText.length === 0) return;
-    if (initialTextSource !== 'ocr') {
+    if (initialTextSource === 'accessibility-page') {
+      const boundedText = sharedText.slice(0, 2_000);
+      setInput(boundedText);
+      setPendingOverlayText(boundedText);
+      return;
+    }
+    if (!['ocr', 'overlay-ocr'].includes(initialTextSource ?? '')) {
       setInput(sharedText.slice(0, 2_000));
       return;
     }
@@ -133,7 +140,11 @@ export function SmartEntryScreen({
         if (!settings.imageOcrEnabled) {
           throw new Error('请先在设置中开启截图文字识别实验功能。');
         }
-        setInput(sharedText.slice(0, 2_000));
+        const boundedText = sharedText.slice(0, 2_000);
+        setInput(boundedText);
+        if (initialTextSource === 'overlay-ocr') {
+          setPendingOverlayText(boundedText);
+        }
       })
       .catch(caught => {
         setError(
@@ -355,6 +366,20 @@ export function SmartEntryScreen({
     },
     [references],
   );
+
+  useEffect(() => {
+    const text = pendingOverlayText?.trim();
+    if (
+      text === undefined ||
+      text.length === 0 ||
+      references === undefined ||
+      session.phase !== 'IDLE'
+    ) {
+      return;
+    }
+    setPendingOverlayText(undefined);
+    parseDescription(text, 'TEXT', entryGenerationRef.current);
+  }, [parseDescription, pendingOverlayText, references, session.phase]);
 
   const [speechSnapshot, speechActions] = useSpeechRecognition(
     (transcript, resultToken) => {

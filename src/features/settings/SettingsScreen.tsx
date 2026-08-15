@@ -1,8 +1,10 @@
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons/static';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,11 +18,23 @@ import { useRepositories } from '../../app/DatabaseProvider';
 import { safeErrorMessage } from '../../domain/errors/AppError';
 import { importPendingPaymentNotificationsAutomatically } from '../../importers/paymentNotificationAutoImport';
 import {
+  getAccessibilityPaymentCaptureStatus,
+  openAccessibilityPaymentCaptureSettings,
+  setAccessibilityPaymentCaptureEnabled,
+  type AccessibilityPaymentCaptureStatus,
+} from '../../native/AccessibilityPaymentCapture';
+import {
   getPaymentNotificationCaptureStatus,
   openPaymentNotificationSettings,
   setPaymentNotificationCaptureEnabled,
   type PaymentNotificationCaptureStatus,
 } from '../../native/PaymentNotificationCapture';
+import {
+  getQuickCaptureOverlayStatus,
+  startQuickCaptureOverlay,
+  stopQuickCaptureOverlay,
+  type QuickCaptureOverlayStatus,
+} from '../../native/QuickCaptureOverlay';
 import {
   colors,
   radius,
@@ -42,6 +56,14 @@ export function SettingsScreen() {
   const [imageOcrEnabled, setImageOcrEnabled] = useState(false);
   const [experimentBusy, setExperimentBusy] = useState(false);
   const [experimentNotice, setExperimentNotice] = useState<string>();
+  const [accessibilityDisclosureVisible, setAccessibilityDisclosureVisible] =
+    useState(false);
+  const [accessibilityStatus, setAccessibilityStatus] =
+    useState<AccessibilityPaymentCaptureStatus>({
+      supported: false,
+      consentGranted: false,
+      serviceEnabled: false,
+    });
   const [notificationStatus, setNotificationStatus] =
     useState<PaymentNotificationCaptureStatus>({
       supported: false,
@@ -49,6 +71,35 @@ export function SettingsScreen() {
       captureEnabled: false,
       queuedCount: 0,
     });
+  const [quickCaptureStatus, setQuickCaptureStatus] =
+    useState<QuickCaptureOverlayStatus>({
+      supported: false,
+      overlayPermissionGranted: false,
+      captureActive: false,
+      sessionEndsAt: 0,
+    });
+
+  const refreshQuickCaptureStatus = useCallback(() => {
+    getQuickCaptureOverlayStatus()
+      .then(setQuickCaptureStatus)
+      .catch(() => undefined);
+  }, []);
+
+  const refreshAccessibilityStatus = useCallback(() => {
+    getAccessibilityPaymentCaptureStatus()
+      .then(setAccessibilityStatus)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        refreshQuickCaptureStatus();
+        refreshAccessibilityStatus();
+      }
+    });
+    return () => subscription.remove();
+  }, [refreshAccessibilityStatus, refreshQuickCaptureStatus]);
 
   useFocusEffect(
     useCallback(() => {
@@ -97,11 +148,17 @@ export function SettingsScreen() {
           if (active) setNotificationStatus(status);
         })
         .catch(() => undefined);
+      getAccessibilityPaymentCaptureStatus()
+        .then(status => {
+          if (active) setAccessibilityStatus(status);
+        })
+        .catch(() => undefined);
+      refreshQuickCaptureStatus();
 
       return () => {
         active = false;
       };
-    }, [repositories]),
+    }, [refreshQuickCaptureStatus, repositories]),
   );
 
   const changeLearning = async (enabled: boolean) => {
@@ -156,6 +213,9 @@ export function SettingsScreen() {
     setExperimentBusy(true);
     setError(undefined);
     try {
+      if (!enabled) {
+        setQuickCaptureStatus(await stopQuickCaptureOverlay());
+      }
       const updated = await repositories.experimentalFeatures.update(
         { [key]: enabled },
         new Date().toISOString(),
@@ -168,6 +228,99 @@ export function SettingsScreen() {
           caught,
           '无法保存实验功能设置。',
           'SETTINGS-EXPERIMENT-SAVE-UNEXPECTED',
+        ),
+      );
+    } finally {
+      setExperimentBusy(false);
+    }
+  };
+
+  const startQuickCapture = async () => {
+    setExperimentBusy(true);
+    setError(undefined);
+    setExperimentNotice(undefined);
+    try {
+      await startQuickCaptureOverlay();
+      setExperimentNotice(
+        '请按系统提示授予悬浮窗和屏幕识别权限；完成后会出现“记”悬浮球。',
+      );
+    } catch (caught) {
+      setError(
+        safeErrorMessage(
+          caught,
+          '无法开启悬浮快捷识别。',
+          'SETTINGS-QUICK-CAPTURE-START-UNEXPECTED',
+        ),
+      );
+    } finally {
+      setExperimentBusy(false);
+    }
+  };
+
+  const stopQuickCapture = async () => {
+    setExperimentBusy(true);
+    setError(undefined);
+    setExperimentNotice(undefined);
+    try {
+      setQuickCaptureStatus(await stopQuickCaptureOverlay());
+      setExperimentNotice('悬浮识别已停止，屏幕捕获会话已经释放。');
+    } catch (caught) {
+      setError(
+        safeErrorMessage(
+          caught,
+          '无法停止悬浮快捷识别。',
+          'SETTINGS-QUICK-CAPTURE-STOP-UNEXPECTED',
+        ),
+      );
+    } finally {
+      setExperimentBusy(false);
+    }
+  };
+
+  const changeAccessibilityCapture = async (enabled: boolean) => {
+    setError(undefined);
+    setExperimentNotice(undefined);
+    if (enabled) {
+      setAccessibilityDisclosureVisible(true);
+      return;
+    }
+    setExperimentBusy(true);
+    try {
+      setAccessibilityStatus(
+        await setAccessibilityPaymentCaptureEnabled(false),
+      );
+      setExperimentNotice(
+        '支付页读取已关闭；即使系统无障碍服务仍开启，也不会处理页面内容。',
+      );
+    } catch (caught) {
+      setError(
+        safeErrorMessage(
+          caught,
+          '无法关闭无障碍自动记账。',
+          'SETTINGS-ACCESSIBILITY-DISABLE-UNEXPECTED',
+        ),
+      );
+    } finally {
+      setExperimentBusy(false);
+    }
+  };
+
+  const consentToAccessibilityCapture = async () => {
+    setAccessibilityDisclosureVisible(false);
+    setExperimentBusy(true);
+    setError(undefined);
+    try {
+      setAccessibilityStatus(await setAccessibilityPaymentCaptureEnabled(true));
+      await openAccessibilityPaymentCaptureSettings();
+      setExperimentNotice(
+        '请在系统“无障碍”中开启“微信 / 支付宝支付页自动记账”。',
+      );
+    } catch (caught) {
+      setError(
+        safeErrorMessage(
+          caught,
+          '无法开启无障碍自动记账。',
+          'SETTINGS-ACCESSIBILITY-ENABLE-UNEXPECTED',
         ),
       );
     } finally {
@@ -361,6 +514,44 @@ export function SettingsScreen() {
         <View style={styles.card}>
           <View style={styles.settingRow}>
             <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>支付完成自动识别</Text>
+              <Text style={styles.settingDescription}>
+                无障碍服务只读取微信、支付宝当前可见的支付结果文字。检测到支付成功和金额后直接打开账单核对；不截图、不点击、不上传。
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="支付完成自动识别"
+              disabled={experimentBusy || !accessibilityStatus.supported}
+              onValueChange={changeAccessibilityCapture}
+              value={accessibilityStatus.consentGranted}
+            />
+          </View>
+          {accessibilityStatus.consentGranted ? (
+            <View style={styles.quickCaptureCard}>
+              <Text style={styles.quickCaptureStatus}>
+                {accessibilityStatus.serviceEnabled
+                  ? '已启用 · 等待微信或支付宝支付成功页'
+                  : '还需在系统无障碍设置中开启服务'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={experimentBusy}
+                onPress={() => openAccessibilityPaymentCaptureSettings()}
+                style={styles.experimentPrimary}
+              >
+                <Text style={styles.experimentPrimaryText}>
+                  {accessibilityStatus.serviceEnabled
+                    ? '管理无障碍服务'
+                    : '去系统开启'}
+                </Text>
+              </Pressable>
+              <Text style={styles.settingDescription}>
+                如果支付应用没有暴露文字节点，仍可使用下方“悬浮快捷识别”作为回退。
+              </Text>
+            </View>
+          ) : null}
+          <View style={styles.settingRow}>
+            <View style={styles.settingCopy}>
               <Text style={styles.settingTitle}>微信 / 支付宝自动记账</Text>
               <Text style={styles.settingDescription}>
                 Android
@@ -419,12 +610,92 @@ export function SettingsScreen() {
               value={imageOcrEnabled}
             />
           </View>
+          {imageOcrEnabled && quickCaptureStatus.supported ? (
+            <View style={styles.quickCaptureCard}>
+              <View style={styles.quickCaptureCopy}>
+                <Text style={styles.quickCaptureTitle}>悬浮快捷识别</Text>
+                <Text style={styles.settingDescription}>
+                  开启一个 5
+                  分钟的临时会话。支付完成后点一次“记”，即可在本机识别当前页面并直接进入账单核对。
+                </Text>
+                <Text style={styles.quickCaptureStatus}>
+                  {quickCaptureStatus.captureActive
+                    ? '运行中 · 锁屏或超时会自动停止'
+                    : quickCaptureStatus.overlayPermissionGranted
+                      ? '悬浮窗已授权 · 点击开始临时识别'
+                      : '首次使用需要悬浮窗和屏幕捕获授权'}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={experimentBusy}
+                onPress={
+                  quickCaptureStatus.captureActive
+                    ? stopQuickCapture
+                    : startQuickCapture
+                }
+                style={
+                  quickCaptureStatus.captureActive
+                    ? styles.experimentSecondary
+                    : styles.experimentPrimary
+                }
+              >
+                <Text
+                  style={
+                    quickCaptureStatus.captureActive
+                      ? styles.experimentSecondaryText
+                      : styles.experimentPrimaryText
+                  }
+                >
+                  {quickCaptureStatus.captureActive ? '停止' : '开启悬浮识别'}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           {experimentNotice === undefined ? null : (
             <Text accessibilityRole="alert" style={styles.pauseNotice}>
               {experimentNotice}
             </Text>
           )}
         </View>
+
+        <Modal
+          animationType="fade"
+          onRequestClose={() => setAccessibilityDisclosureVisible(false)}
+          transparent
+          visible={accessibilityDisclosureVisible}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.disclosureCard}>
+              <Text accessibilityRole="header" style={styles.disclosureTitle}>
+                开启支付页读取前请确认
+              </Text>
+              <Text style={styles.disclosureText}>
+                轻记 AI 将通过 Android
+                无障碍服务读取微信、支付宝当前页面中可见的文字，例如支付状态、金额和商户名称，用于在本机生成待核对账单。
+              </Text>
+              <Text style={styles.disclosureText}>
+                服务限定为微信和支付宝，不读取其他应用；不会执行点击、输入、付款或转账，不上传页面内容，也不会保存未形成账单的原始页面文字。
+              </Text>
+              <View style={styles.disclosureActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setAccessibilityDisclosureVisible(false)}
+                  style={styles.experimentSecondary}
+                >
+                  <Text style={styles.experimentSecondaryText}>不同意</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={consentToAccessibilityCapture}
+                  style={styles.experimentPrimary}
+                >
+                  <Text style={styles.experimentPrimaryText}>同意并继续</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         {error === undefined ? null : (
           <Text accessibilityRole="alert" style={styles.error}>
@@ -436,9 +707,8 @@ export function SettingsScreen() {
           <Text style={styles.scopeTitle}>当前阶段边界</Text>
           <Text style={styles.scopeText}>
             自动记账只支持
-            Android；后台启动被系统限制时，通知会暂存在不参与备份的 App
-            私有事件箱，并在下次打开 App 时自动补导。iOS 无法监听其他 App
-            通知，仍使用分享或截图识别。账本、通知内容、图片和规则不会上传。
+            Android；无障碍读取只处理微信、支付宝的当前支付结果页，不执行任何界面操作。页面节点不可读时可回退到悬浮截图。通知内容仍只暂存在不参与备份的
+            App 私有事件箱。iOS 继续使用分享或截图识别；所有识别均在本机完成。
           </Text>
         </View>
       </ScrollView>
@@ -505,6 +775,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     padding: spacing.lg,
     ...shadows.card,
+  },
+  quickCaptureCard: {
+    gap: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.md,
+  },
+  quickCaptureCopy: { gap: 5 },
+  quickCaptureTitle: {
+    color: colors.ink,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  quickCaptureStatus: {
+    color: colors.brand,
+    fontSize: 12,
+    fontWeight: '700',
   },
   settingRow: {
     flexDirection: 'row',
@@ -594,4 +881,31 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   scopeText: { color: colors.inkMuted, fontSize: 12, lineHeight: 18 },
+  modalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.58)',
+    padding: spacing.lg,
+  },
+  disclosureCard: {
+    width: '100%',
+    maxWidth: 520,
+    gap: spacing.md,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    padding: spacing.lg,
+    ...shadows.card,
+  },
+  disclosureTitle: {
+    color: colors.ink,
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  disclosureText: {
+    color: colors.inkSecondary,
+    fontSize: 14,
+    lineHeight: 22,
+  },
+  disclosureActions: { flexDirection: 'row', gap: spacing.sm },
 });

@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Bundled OCR/classification dependencies are offline; reject transitive network access. -->
     <uses-permission
       android:name="android.permission.INTERNET"
@@ -65,6 +68,16 @@
             <data android:mimeType="image/*" />
         </intent-filter>
       </activity>
+      <activity
+        android:name=".quickcapture.QuickCapturePermissionActivity"
+        android:excludeFromRecents="true"
+        android:exported="false"
+        android:theme="@style/QuickCapturePermissionTheme" />
+      <service
+        android:name=".quickcapture.QuickCaptureOverlayService"
+        android:exported="false"
+        android:foregroundServiceType="mediaProjection"
+        android:stopWithTask="true" />
       <service
         android:name=".notifications.PaymentNotificationCaptureService"
         android:label="支付通知辅助记账"
@@ -77,5 +90,17 @@
       <service
         android:name=".notifications.PaymentNotificationImportService"
         android:exported="false" />
+      <service
+        android:name=".accessibility.PaymentPageAccessibilityService"
+        android:label="@string/payment_page_accessibility_label"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent-filter>
+        <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/payment_page_accessibility_service" />
+      </service>
     </application>
 </manifest>
